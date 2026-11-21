@@ -321,6 +321,8 @@ class ServiceResponse(BaseModel):
     sections: dict[str, str] | None = None  # e.g. summary, next_steps, caveats
     missing_info: list[str] = Field(default_factory=list)
     citations: list[str] = Field(default_factory=list)
+    retrieved_cases: list[dict] = Field(default_factory=list)  # base model's similar past cases
+    domain: str | None = None  # domain whose models answered (base model "domain_used")
 
 
 class FeedbackRequest(BaseModel):

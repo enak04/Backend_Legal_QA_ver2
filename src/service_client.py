@@ -38,6 +38,7 @@ class ServiceClient:
         self,
         query: ServiceQuery,
         session_id: str | None = None,
+        mode: str | None = None,
     ) -> ServiceResponse:
         """
         Sends a ServiceQuery to the legal answering service and returns a ServiceResponse.
@@ -72,7 +73,7 @@ class ServiceClient:
                 async with httpx.AsyncClient(timeout=self.timeout) as client:
                     # Support Base_Legal_QA /predict endpoint, with fallback to /answer
                     url = f"{self.service_url}/predict"
-                    payload = {"question": query.query_text}
+                    payload = {"question": query.query_text, "mode": mode or "actionable", "domain": "auto"}
                     response = await client.post(
                         url,
                         json=payload,
@@ -93,6 +94,8 @@ class ServiceClient:
                             status="answered",
                             answer=data["answer"],
                             citations=data.get("reasoning_chain", []),
+                            retrieved_cases=data.get("retrieved_cases", []),
+                            domain=data.get("domain_used") or data.get("domain"),
                         )
                     else:
                         resp = ServiceResponse.model_validate(data)

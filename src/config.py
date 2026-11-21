@@ -32,6 +32,11 @@ class Settings:
     app_api_key: str = "test_app_key"
     allowed_origins: tuple[str, ...] = ("*",)
     direct_service_answer: bool = False
+    # Follow-up question engine: "graph" (base-model chain + similar cases) or "off" (original gap analyzer)
+    followup_engine: str = "graph"
+    followup_probe_timeout: float = 60.0
+    followup_max_probes: int = 3
+    followup_max_questions: int = 4  # engine topics asked before nothing is treated as high-impact
 
 
 def _str_to_bool(value: str | None, default: bool = False) -> bool:
@@ -99,6 +104,10 @@ def load_settings(env_path: str | Path | None = None) -> Settings:
             o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()
         ),
         direct_service_answer=_str_to_bool(os.getenv("DIRECT_SERVICE_ANSWER"), default=False),
+        followup_engine=os.getenv("FOLLOWUP_ENGINE", "graph").strip().lower(),
+        followup_probe_timeout=float(os.getenv("FOLLOWUP_PROBE_TIMEOUT", "60")),
+        followup_max_probes=int(os.getenv("FOLLOWUP_MAX_PROBES", "3")),
+        followup_max_questions=int(os.getenv("FOLLOWUP_MAX_QUESTIONS", "4")),
     )
 
 

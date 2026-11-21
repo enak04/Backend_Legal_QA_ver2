@@ -29,6 +29,7 @@ import uuid
 from datetime import datetime, timezone
 from collections.abc import AsyncGenerator
 
+from src import followup_engine
 from src.affect import affect_to_style_hint, read_affect
 from src.case_ops import apply_patch, render_case_summary
 from src.config import get_settings
@@ -267,7 +268,7 @@ async def _try_quick_answer(
         return None
 
     query = build_quick_question_query(case, question)
-    resp = await srv_client.ask(query=query, session_id=session["_id"])
+    resp = await srv_client.ask(query=query, session_id=session["_id"], mode=session.get("mode"))
     if resp.status != "answered" or not (resp.answer or resp.sections):
         return None
 
@@ -326,6 +327,12 @@ async def handle_turn(
     # 1. Save user message to database
     await add_message(session_id=session_id, role="user", text=user_message)
     recent_messages = await get_recent_messages(session_id=session_id, n=settings.history_window)
+
+    # Follow-up engine: start probing the base model now so it overlaps understand/affect.
+    if session.get("status", "COLLECTING") != "ANSWERED":
+        followup_engine.start_probe(
+            session, user_message, allow_probe=session.get("status", "COLLECTING") == "COLLECTING"
+        )
 
     # 2. Safety keyword pre-check (pure code)
     detect_keywords(user_message)
@@ -452,7 +459,7 @@ async def handle_turn(
             session["last_service_query"] = query.model_dump()
 
             # Call external legal answering service
-            service_resp = await srv_client.ask(query=query, session_id=session_id)
+            service_resp = await srv_client.ask(query=query, session_id=session_id, mode=session.get("mode"))
 
             if service_resp.status == "answered":
                 session["last_service_answer"] = service_resp.model_dump()
@@ -658,7 +665,7 @@ async def handle_turn(
         has_new_documents = any(d.state.value == "has" for d in understand_out.patch.add_documents)
         if has_new_documents:
             query = await build_service_query(case=updated_case, llm=client, session=session)
-            service_resp = await srv_client.ask(query=query, session_id=session_id)
+            service_resp = await srv_client.ask(query=query, session_id=session_id, mode=session.get("mode"))
             if service_resp.status == "answered":
                 session["last_service_query"] = query.model_dump()
                 session["last_service_answer"] = service_resp.model_dump()

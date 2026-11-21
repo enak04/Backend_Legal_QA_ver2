@@ -49,11 +49,11 @@ class CountingServiceClient(ServiceClient):
         self.fail = fail
         self.queries: list[ServiceQuery] = []
 
-    async def ask(self, query, session_id=None):
+    async def ask(self, query, session_id=None, mode=None):
         self.queries.append(query)
         if self.fail:
             return ServiceResponse(status="error")
-        return await super().ask(query, session_id=session_id)
+        return await super().ask(query, session_id=session_id, mode=mode)
 
 
 NOTICE_GAP = Gap(

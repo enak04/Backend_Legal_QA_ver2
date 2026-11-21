@@ -7,7 +7,9 @@ Injects service-requested items (pending_service_gaps) as prepended high-impact 
 """
 
 
+from src import followup_engine
 from src.case_ops import render_case_summary
+from src.db import update_session
 from src.llm import LLM, BaseLLM
 from src.prompts import load_prompt, render
 from src.schemas import CaseFile, Gap, GapAnalysis
@@ -25,6 +27,23 @@ async def find_gaps(
     replies 'needs_more_info'), they are prepended as high-impact gaps.
     """
     client = llm or LLM()
+    session_id = session.get("_id")
+
+    gap_analysis: GapAnalysis | None = None
+    if followup_engine.enabled():
+        try:
+            gap_analysis = await followup_engine.graph_gaps(session=session, case=case, llm=client)
+            await update_session(session_id, {"followup_state": session.get("followup_state", {})})
+        except Exception as e:  # never block the conversation: fall back to the original analyzer
+            session.setdefault("followup_state", {})["error"] = repr(e)[:300]
+            gap_analysis = None
+    if gap_analysis is None:
+        gap_analysis = await _llm_gaps(session, case, client)
+    return _postprocess(session, case, gap_analysis)
+
+
+async def _llm_gaps(session: dict, case: CaseFile, client: BaseLLM) -> GapAnalysis:
+    """Original v2 gap analyzer (FAST tier)."""
     session_id = session.get("_id")
 
     # Format already_asked topics from session asked_counts
@@ -53,6 +72,12 @@ async def find_gaps(
         tier="fast",
         session_id=session_id,
     )
+    return gap_analysis
+
+
+def _postprocess(session: dict, case: CaseFile, gap_analysis: GapAnalysis) -> GapAnalysis:
+    """Service-requested gaps first, then make sure jurisdiction is asked if missing."""
+    asked_counts = session.get("asked_counts", {})
 
     # Inject service-requested gaps if present
     pending = session.get("pending_service_gaps", [])

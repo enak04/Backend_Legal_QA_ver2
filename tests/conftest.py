@@ -24,6 +24,8 @@ TEST_ENV = {
     "APP_API_KEY": "test_app_key",
     "ALLOWED_ORIGINS": "*",
     "DIRECT_SERVICE_ANSWER": "false",
+    # Original v2 tests exercise the LLM gap analyzer; the follow-up engine has its own tests.
+    "FOLLOWUP_ENGINE": "off",
 }
 
 # Applied before any test module (and therefore app.py / src.config) is imported.

@@ -117,6 +117,7 @@ Update your `.env` file with:
 | `src/service_client.py` | Sends the confirmed query to the external legal answering service (or local mock service). |
 | `src/presenter.py` | Formats and delivers the legal service's answer to the user in their chosen mode. |
 | `src/redact.py` | Redacts sensitive personally identifiable information (PII) before logging. |
+| `src/voice.py` | Speech-to-text for voice messages: OpenAI Whisper when `PROVIDER=openai` with a real key, IIT Madras Indic ASR as fallback. Used by `POST /api/conversations/{id}/audio` and `POST /api/audio/transcribe`. |
 | `evals/personas/` | Directory holding simulated user profiles for evaluating conversation flow and safety. |
 | `evals/run_evals.py` | Script that executes automated persona evaluations against the chatbot. |
 | `evals/thresholds.json` | Benchmark thresholds for safety, accuracy, and turn limits in evaluations. |
@@ -138,6 +139,7 @@ Update your `.env` file with:
 | `src/feedback.py` | Records optional user feedback (thumbs up/down, reasons, comment) on a bot message or a whole conversation. |
 | `evals/feedback_report.py` | Summarises feedback by message kind and prompt version, and exports disliked messages with context. |
 | `tests/test_feedback.py` | Tests for feedback endpoints, message metadata, redaction, deletion and the report. |
+| `tests/test_voice.py` | Tests for speech-to-text provider order and the voice endpoints the app calls. |
 | `tests/test_no_dead_end.py` | Tests that the bot never gets stuck with nothing to ask and no recap. |
 | `tests/test_conversational.py` | Tests for the human-like conversation layer: shared voice, confirmation detection, mid-conversation questions, once-only disclaimer, guarded follow-ups and safety lead-ins. |
 | `tests/test_confirm_service_presenter.py` | Tests for confirmation, service call, presenter guards, faithfulness checks, and state transitions. |

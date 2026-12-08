@@ -12,6 +12,7 @@ Provides full REST and SSE compatibility for frontends expecting:
 - GET  /api/conversations
 - POST /api/conversations/{id}/files
 - POST /api/audio/transcribe
+- POST /api/conversations/{id}/audio
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from src.db import (
     update_session,
 )
 from src.feedback import FEEDBACK_REASONS, FeedbackError, SessionNotFound, feedback_by_message, record_feedback
+from src import voice
 from src.pipeline import handle_turn
 from src.schemas import FeedbackRequest
 
@@ -376,15 +378,20 @@ async def send_message_endpoint(
     if not user_text:
         raise HTTPException(status_code=422, detail="Field 'message' or 'content' is required and cannot be empty.")
 
+    return await run_turn(conversation_id, session, user_text, body.language)
+
+
+async def run_turn(conversation_id: str, session: dict, user_text: str, language: str | None) -> dict[str, Any]:
+    """Runs one non-streaming turn under the session lock and returns the frontend response shape."""
     # Get app's LLM client and session lock
     from app import get_llm_client, get_session_lock
 
     lock = await get_session_lock(conversation_id)
     async with lock:
         current_session = await get_session(conversation_id) or session
-        if body.language and body.language != current_session.get("language"):
-            await update_session(conversation_id, {"language": body.language})
-            current_session["language"] = body.language
+        if language and language != current_session.get("language"):
+            await update_session(conversation_id, {"language": language})
+            current_session["language"] = language
 
         reply_or_stream, safety_decision = await handle_turn(
             session=current_session,
@@ -515,31 +522,51 @@ async def upload_file_endpoint(
     return file_record
 
 
+async def _transcribe_upload(file: UploadFile, language: str | None) -> dict[str, Any]:
+    """Reads an uploaded audio file and transcribes it, mapping failures to HTTP errors."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Empty audio file uploaded.")
+    try:
+        result = await voice.transcribe(
+            content,
+            filename=file.filename,
+            content_type=file.content_type,
+            language=language,
+        )
+    except voice.TranscriptionError as exc:
+        raise HTTPException(status_code=502, detail=f"Speech transcription failed: {exc}")
+    if not result["text"].strip():
+        raise HTTPException(status_code=422, detail="No speech was detected in the recording.")
+    return result
+
+
 @router.post("/audio/transcribe")
 @router.post("/api/audio/transcribe")
 async def transcribe_audio_endpoint(
     file: UploadFile = File(..., description="Audio file (.wav, .mp3, .m4a, .webm, .ogg)"),
     language: str | None = Form(None),
-    provider: str = Form("whisper"),
+    provider: str = Form("whisper", description="Accepted for compatibility; Whisper is always tried first"),
 ) -> dict[str, Any]:
-    """Speech transcription endpoint."""
-    settings = get_settings()
-    if settings.llm_api_key and not settings.llm_api_key.startswith("mock_") and settings.provider == "openai":
-        try:
-            import httpx
-            content = await file.read()
-            if content:
-                async with httpx.AsyncClient(timeout=30.0) as client:
-                    resp = await client.post(
-                        "https://api.openai.com/v1/audio/transcriptions",
-                        headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                        files={"file": (file.filename or "audio.wav", content, file.content_type or "audio/wav")},
-                        data={"model": "whisper-1", **({"language": language} if language else {})},
-                    )
-                    if resp.status_code == 200:
-                        text_val = resp.json().get("text", "")
-                        return {"text": text_val, "language": language or "en", "provider": "whisper"}
-        except Exception as e:
-            logger.warning("Whisper transcription failed: %s", e)
+    """Speech transcription endpoint (Whisper when configured, IIT Madras Indic ASR as fallback)."""
+    return await _transcribe_upload(file, language)
 
-    return {"text": "", "language": language or "en", "provider": "fallback"}
+
+@router.post("/conversations/{conversation_id}/audio")
+@router.post("/api/conversations/{conversation_id}/audio")
+async def send_audio_message_endpoint(
+    conversation_id: str,
+    file: UploadFile = File(..., description="Spoken voice message from the user"),
+    language: str | None = Form(None),
+    provider: str = Form("whisper", description="Accepted for compatibility; Whisper is always tried first"),
+) -> dict[str, Any]:
+    """Transcribes a voice message, runs it as a normal turn, and returns the reply plus the transcript."""
+    session = await get_session(conversation_id)
+    if not session:
+        raise HTTPException(status_code=404, detail=f"Conversation not found: {conversation_id}")
+
+    transcript = await _transcribe_upload(file, language)
+    result = await run_turn(conversation_id, session, transcript["text"], language)
+    result["transcription"] = transcript["text"]
+    result["transcription_provider"] = transcript["provider"]
+    return result

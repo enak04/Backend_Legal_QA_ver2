@@ -143,6 +143,8 @@ Update your `.env` file with:
 | `tests/test_confirm_service_presenter.py` | Tests for confirmation, service call, presenter guards, faithfulness checks, and state transitions. |
 | `src/voice_service.py` | Voice messages: speech-to-text with IIT Madras Indic ASR first and OpenAI Whisper as fallback (Whisper auto-detects the language when none is given). Used by `POST /api/audio/transcribe` and `POST /api/conversations/{id}/audio`, which take a multipart `file` (.wav, .mp3, .m4a, .webm, .ogg) plus optional `language` (e.g. `te`, `hi`, `auto`) and `provider` (`iitm` or `whisper`). Whisper uses `OPENAI_API_KEY`, or `LLM_API_KEY` when `PROVIDER=openai`. |
 | `tests/test_audio.py` | Tests for transcription provider order and fallback, and both audio endpoints. |
+| `src/english_query.py` | Final check before every call to the legal answer service: if any part of the query is not in English (another script, or romanised Hindi/Telugu/Tamil), it is translated with `prompts/translate_query.txt`. English queries pass through with no extra call. |
+| `tests/test_english_query.py` | Tests that every service query reaches the service in English. |
 
 
 ---

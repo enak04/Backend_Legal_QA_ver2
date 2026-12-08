@@ -34,6 +34,7 @@ from src.case_ops import apply_patch, render_case_summary
 from src.config import get_settings
 from src.confirm import build_quick_question_query, build_service_query, make_recap
 from src.db import add_message, get_recent_messages, save_case_version, update_session
+from src.english_query import ensure_english_query
 from src.gaps import GOAL_GAP_TOPIC, find_gaps, goal_gap, location_asked_count, location_gap
 from src.language import pick_reply_language
 from src.llm import LLM, BaseLLM
@@ -268,6 +269,7 @@ async def _try_quick_answer(
         return None
 
     query = build_quick_question_query(case, question)
+    query = await ensure_english_query(query, client, session_id=session["_id"])
     resp = await srv_client.ask(query=query, session_id=session["_id"])
     if resp.status != "answered" or not (resp.answer or resp.sections):
         return None
@@ -468,6 +470,7 @@ async def handle_turn(
         if is_confirming:
             # Build ServiceQuery (SMART tier, with PII redaction)
             query = await build_service_query(case=updated_case, llm=client, session=session)
+            query = await ensure_english_query(query, client, session_id=session_id)
             session["last_service_query"] = query.model_dump()
 
             # Call external legal answering service
@@ -677,6 +680,7 @@ async def handle_turn(
         has_new_documents = any(d.state.value == "has" for d in understand_out.patch.add_documents)
         if has_new_documents:
             query = await build_service_query(case=updated_case, llm=client, session=session)
+            query = await ensure_english_query(query, client, session_id=session_id)
             service_resp = await srv_client.ask(query=query, session_id=session_id)
             if service_resp.status == "answered":
                 session["last_service_query"] = query.model_dump()

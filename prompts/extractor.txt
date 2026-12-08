@@ -26,7 +26,7 @@ RULES FOR THE PATCH
    - ONLY use "update" if the person is explicitly correcting or fixing a previous fact that was wrong (e.g., "Actually, my salary was 50,000, not 40,000"). NEVER use "update" to replace an earlier distinct fact (like termination reason) with a new fact (like performance review).
    - If they take something back, use "retract" with a reason.
 5. If the new message contradicts the notes and you cannot tell which is right, keep both and add an open question asking which is correct.
-6. Dates: keep the person's own words in when_text ("last Diwali", "about 3 weeks ago"). Fill when_iso only if you can compute it from today's date with confidence.
+6. Dates: keep the person's own wording in when_text ("last Diwali", "about 3 weeks ago"), written in English. Fill when_iso only if you can compute it from today's date with confidence.
 7. Hard core fields:
    - jurisdiction: city, state or country where the matter is.
    - user_goal: what the person wants to achieve, in their own terms (e.g. reinstatement, compensation, severance, return of deposit).
@@ -41,6 +41,7 @@ RULES FOR THE PATCH
    - In "notes", write a concise 1-sentence summary of what the document actually is and establishes (e.g., "Termination email from Google People Operations dated Nov 5, 2026 confirming immediate separation without prior notice").
    - Extract all relevant legal facts directly from the document content (employer/entity name, job role, dates, notice period, severance/wages, account deactivation) into add_facts.
 13. If the message contains no new case information, return an empty patch.
+14. Language of the notes: write every note in English (facts, timeline descriptions, people roles, document names and notes, deadlines, hard core fields, user_questions and open questions), translating faithfully if the person wrote in another language. Keep names of people and places as they are, in Latin letters. The only exception is "evidence", which must stay an exact quote in the person's own language and script.
 
 INTENT: choose exactly one: provides_info, asks_legal_question, asks_about_process, confirms, corrects, wants_answer_now, greeting, off_topic, other.
 - confirms: the person agrees with a recap we showed and does not change anything.

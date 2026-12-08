@@ -35,6 +35,7 @@ from src.config import get_settings
 from src.confirm import build_quick_question_query, build_service_query, make_recap
 from src.db import add_message, get_recent_messages, save_case_version, update_session
 from src.gaps import GOAL_GAP_TOPIC, find_gaps, goal_gap, location_asked_count, location_gap
+from src.language import pick_reply_language
 from src.llm import LLM, BaseLLM
 from src.messages import SERVICE_ERROR_REPLY
 from src.presenter import present
@@ -305,6 +306,9 @@ async def handle_turn(
     srv_client = service_client or ServiceClient()
     session_id = session["_id"]
 
+    # What the person typed, before any document text is appended (used to pick the reply language)
+    typed_message = user_message or ""
+
     # Process attached document if present
     if document_data:
         files = session.setdefault("files", [])
@@ -355,7 +359,16 @@ async def handle_turn(
     session["turn_count"] = turn_num
     raw_case = session.get("case_file", {})
     case_obj = CaseFile.model_validate(raw_case) if raw_case else CaseFile()
-    preferred_lang = case_obj.hard_core.language or affect_out.language or "English"
+    # Reply in the language of this message (re-detected every turn), so the whole reply, recap,
+    # answer and any helpline text follow the person's language, including when they switch.
+    preferred_lang = pick_reply_language(
+        message=typed_message,
+        detected=understand_out.language or affect_out.language,
+        previous=case_obj.hard_core.language if raw_case else None,
+    )
+    case_obj.hard_core.language = preferred_lang
+    # The language is decided above; don't let the extractor's patch override it
+    understand_out.patch.set_hard_core.pop("language", None)
 
     # 4. Safety decision (runs in EVERY state)
     existing_safety_flags = session.get("safety_flags") or []

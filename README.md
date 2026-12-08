@@ -141,6 +141,8 @@ Update your `.env` file with:
 | `tests/test_no_dead_end.py` | Tests that the bot never gets stuck with nothing to ask and no recap. |
 | `tests/test_conversational.py` | Tests for the human-like conversation layer: shared voice, confirmation detection, mid-conversation questions, once-only disclaimer, guarded follow-ups and safety lead-ins. |
 | `tests/test_confirm_service_presenter.py` | Tests for confirmation, service call, presenter guards, faithfulness checks, and state transitions. |
+| `src/voice_service.py` | Voice messages: speech-to-text with IIT Madras Indic ASR first and OpenAI Whisper as fallback (Whisper auto-detects the language when none is given). Used by `POST /api/audio/transcribe` and `POST /api/conversations/{id}/audio`, which take a multipart `file` (.wav, .mp3, .m4a, .webm, .ogg) plus optional `language` (e.g. `te`, `hi`, `auto`) and `provider` (`iitm` or `whisper`). Whisper uses `OPENAI_API_KEY`, or `LLM_API_KEY` when `PROVIDER=openai`. |
+| `tests/test_audio.py` | Tests for transcription provider order and fallback, and both audio endpoints. |
 
 
 ---

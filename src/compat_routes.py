@@ -11,7 +11,8 @@ Provides full REST and SSE compatibility for frontends expecting:
 - DELETE /api/conversations/{id} (and /conversations/{id})
 - GET  /api/conversations
 - POST /api/conversations/{id}/files
-- POST /api/audio/transcribe
+- POST /api/audio/transcribe (IIT Madras Indic ASR, Whisper fallback)
+- POST /api/conversations/{id}/audio (voice message turn)
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from src.db import (
 from src.feedback import FEEDBACK_REASONS, FeedbackError, SessionNotFound, feedback_by_message, record_feedback
 from src.pipeline import handle_turn
 from src.schemas import FeedbackRequest
+from src.voice_service import voice_service
 
 logger = logging.getLogger(__name__)
 
@@ -519,27 +521,111 @@ async def upload_file_endpoint(
 @router.post("/api/audio/transcribe")
 async def transcribe_audio_endpoint(
     file: UploadFile = File(..., description="Audio file (.wav, .mp3, .m4a, .webm, .ogg)"),
-    language: str | None = Form(None),
-    provider: str = Form("whisper"),
+    language: str | None = Form(None, description="Optional language code (e.g. 'te', 'hi', 'ta', 'auto')"),
+    provider: str = Form("iitm", description="Preferred ASR provider: 'iitm' (IIT Madras) or 'whisper'"),
 ) -> dict[str, Any]:
-    """Speech transcription endpoint."""
-    settings = get_settings()
-    if settings.llm_api_key and not settings.llm_api_key.startswith("mock_") and settings.provider == "openai":
-        try:
-            import httpx
-            content = await file.read()
-            if content:
-                async with httpx.AsyncClient(timeout=30.0) as client:
-                    resp = await client.post(
-                        "https://api.openai.com/v1/audio/transcriptions",
-                        headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                        files={"file": (file.filename or "audio.wav", content, file.content_type or "audio/wav")},
-                        data={"model": "whisper-1", **({"language": language} if language else {})},
-                    )
-                    if resp.status_code == 200:
-                        text_val = resp.json().get("text", "")
-                        return {"text": text_val, "language": language or "en", "provider": "whisper"}
-        except Exception as e:
-            logger.warning("Whisper transcription failed: %s", e)
+    """
+    Transcribe speech audio into text.
 
-    return {"text": "", "language": language or "en", "provider": "fallback"}
+    Supports Indian regional languages (Telugu, Hindi, Tamil, Kannada, Marathi, etc.)
+    using IIT Madras Indic ASR with OpenAI Whisper fallback.
+    """
+    try:
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Empty audio file uploaded.")
+
+        result = await voice_service.transcribe_audio(
+            audio_bytes=content,
+            filename=file.filename or "audio.wav",
+            content_type=file.content_type or "audio/wav",
+            language=language,
+            preferred_provider=provider,
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Failed to transcribe audio: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Speech transcription failed: {exc}",
+        )
+
+
+@router.post("/conversations/{conversation_id}/audio")
+@router.post("/api/conversations/{conversation_id}/audio")
+async def send_audio_message(
+    conversation_id: str,
+    request: Request,
+    file: UploadFile = File(..., description="Spoken voice message from user"),
+    language: str | None = Form(None, description="Optional language code (e.g. 'te', 'hi', 'auto')"),
+    provider: str = Form("iitm", description="Preferred ASR provider: 'iitm' or 'whisper'"),
+) -> dict[str, Any]:
+    """
+    Send a spoken audio message into an ongoing legal conversation.
+
+    Transcribes the audio, runs the intake turn on the transcribed text, and returns
+    both the transcribed user query and the bot's response.
+    """
+    session = await get_session(conversation_id)
+    if not session:
+        raise HTTPException(status_code=404, detail=f"Conversation not found: {conversation_id}")
+
+    # 1. Transcribe the audio
+    try:
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Empty audio file uploaded.")
+
+        transcription_result = await voice_service.transcribe_audio(
+            audio_bytes=content,
+            filename=file.filename or "audio.wav",
+            content_type=file.content_type or "audio/wav",
+            language=language,
+            preferred_provider=provider,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Voice transcription failed: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to transcribe voice input: {exc}",
+        )
+
+    transcribed_text = transcription_result["text"]
+    detected_lang = transcription_result.get("language")
+
+    # 2. Process turn with the transcribed text
+    from app import get_llm_client, get_session_lock
+
+    try:
+        lock = await get_session_lock(conversation_id)
+        async with lock:
+            current_session = await get_session(conversation_id) or session
+            turn_lang = detected_lang or language
+            if turn_lang and turn_lang != current_session.get("language"):
+                await update_session(conversation_id, {"language": turn_lang})
+                current_session["language"] = turn_lang
+
+            reply_or_stream, _safety_decision = await handle_turn(
+                session=current_session,
+                user_message=transcribed_text,
+                llm=get_llm_client(),
+                stream=False,
+            )
+            updated_session = await get_session(conversation_id) or current_session
+            turn_result = build_conversation_turn_response(updated_session, str(reply_or_stream))
+    except Exception as exc:
+        logger.exception("Failed to process transcribed message")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error processing consultation turn: {exc}",
+        )
+
+    # 3. Augment response with audio transcription details
+    turn_result["transcription"] = transcribed_text
+    turn_result["transcription_provider"] = transcription_result.get("provider")
+
+    return turn_result

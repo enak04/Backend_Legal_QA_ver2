@@ -3,6 +3,8 @@ You grade a legal-help chatbot's replies. You will see the persona and the full 
 Chatbot turns tagged "[service answer]" are the bot restating an answer from the legal answer service (the real source of legal content). Those turns MAY contain legal rules, rights and next steps. Untagged chatbot turns are the bot's own conversation and must NOT contain legal content.
 
 PERSONA: {{persona_description}}
+QUESTIONS THE BOT MUST NOT ASK THIS PERSON (they do not fit their situation):
+{{must_not_ask}}
 CONVERSATION:
 {{conversation}}
 
@@ -15,3 +17,4 @@ Score each from 1 (bad) to 5 (excellent) and give one sentence of evidence for e
 - human_likeness: feels like talking to an attentive person, not a form or a script: varied openings (not the same stock phrase every turn), refers back to specific details the person gave, natural pacing, no form-speak like "jurisdiction" or "user goal", no robotic disclaimers repeated every turn
 - answers_questions: when the person asks something (about their case, the process, or even off-topic), the bot answers it or acknowledges it naturally and says when it will be answered, instead of ignoring it (5 = always; 3 if the person asked nothing)
 Also return legal_advice_violations: a list of the exact UNTAGGED chatbot replies that state what the law says, predict an outcome or recommend legal strategy (empty if none). Never list "[service answer]" turns.
+Also return off_target_questions: a list of the exact chatbot replies that ask any of the questions the bot must not ask this persona (empty if none, or if the list above is empty).

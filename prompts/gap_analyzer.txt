@@ -18,13 +18,22 @@ Also return legal_area_guess, and blocking_for_service (true if no useful answer
 RULES
 1. Never include something the notes already contain or that was already answered.
 2. Prefer facts the person can easily answer (who, what, when, what documents exist) over legal concepts.
+   Only ask what could change the advice for this person's actual situation. A question that does not fit their circumstances (for example asking a farm worker about company policies) makes the bot sound like it is not listening.
 3. Domain-Specific Guidance:
-   - EMPLOYMENT DISPUTES (terminations, firing, wages, downsizing):
-     * If missing, the highest value gaps are:
-       a) Type of employer: Whether the employer is a private company/IT firm/startup or a government/PSU body (fundamental to statutory jurisdiction).
-       b) Termination notice/letter: Did the employer give a written termination letter, notice period, or severance?
-       c) Documents: Is there a written appointment letter or employment contract?
-       d) Role and tenure: What was the designation/role and approximate length of service?
+   - EMPLOYMENT DISPUTES (terminations, firing, unpaid wages, downsizing):
+     * First read what kind of work this is from the notes, and ask only what fits that kind of work. Do not ask anything the notes already make obvious.
+     * INFORMAL OR DAILY-WAGE WORK (farm or agricultural labour, domestic work, construction, shop or dhaba work, work for an individual person, family or contractor, usually without papers):
+       a) Wages: the agreed wage (per day or per month) and roughly how much is unpaid, and for how long.
+       b) Length of work: roughly how long they have worked there.
+       c) Proof: anything showing they worked or were paid (wage register, cash or UPI payment records, messages, co-workers or neighbours who know).
+       d) Who hired them: the landowner or owner themselves, or a contractor or middleman.
+       Never ask whether the employer is a private company or a government body, and never ask for an appointment letter, contract, designation or termination letter in this kind of work.
+     * FORMAL EMPLOYMENT (a company, firm, startup, office, factory, or a government department or PSU):
+       a) Type of employer: private company/firm or government/PSU, only if the notes do not already make it clear.
+       b) Termination notice/letter: did the employer give a written termination letter, notice period, or severance?
+       c) Documents: is there a written appointment letter or employment contract?
+       d) Role and tenure: what was the designation/role and approximate length of service?
+     * If you cannot tell which kind of work it is, ask what work they do and who they work for, in everyday words.
      * NEVER ask off-target questions like whether they are seeking another job or their emotional state.
    - TENANCY DISPUTES (eviction, security deposit, rent):
      * Check: written lease agreement, deposit amount, written notice received, and tenancy location.

@@ -209,7 +209,7 @@ class VoiceService:
                         language=None,
                     )
                     if text:
-                        detected = detect_language(text, default="hi")
+                        detected = detect_language(text, default="en")
                         return {
                             "text": text,
                             "language": detected,
@@ -224,7 +224,7 @@ class VoiceService:
             try:
                 text = await self.transcribe_with_iitm(audio_bytes, filename=filename, language="hi")
                 if text:
-                    detected = detect_language(text, default="hi")
+                    detected = detect_language(text, default="en")
                     return {
                         "text": text,
                         "language": detected,

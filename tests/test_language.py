@@ -1,13 +1,14 @@
 """
-tests/test_language.py - The bot replies in the language the person is writing in.
+tests/test_language.py - The bot keeps the first language the person writes in, and changes it
+only when they explicitly ask.
 
 Verifies:
-- pick_reply_language follows the detected language of each message.
-- Short Latin-script messages ("ok", "yes", numbers) keep the conversation's language.
-- Short messages in a non-Latin script still switch the language.
-- End to end: the talker is told to reply in the person's language, the language is stored on the
-  case file, it survives a neutral "ok", and it follows the person when they switch.
-- The default "English" on a new case file does not override the detected language.
+- The first message with a clear language fixes (locks) the conversation's language.
+- Short Latin-script messages ("hi", "ok", numbers) do not lock it.
+- Once locked, messages in another language do not change it.
+- An explicit request ("please reply in English") changes it, and the new language then sticks.
+- End to end: the talker is told the right reply language, it is stored on the case file, and an
+  extractor patch cannot override it.
 """
 
 import pytest
@@ -38,29 +39,40 @@ def test_non_latin_or_longer_messages_are_not_neutral(message):
     assert is_language_neutral(message) is False
 
 
-def test_follows_detected_language():
-    assert pick_reply_language("என் வீட்டு உரிமையாளர் டெபாசிட் தரவில்லை", "Tamil", "English") == "Tamil"
+def test_first_clear_message_fixes_language():
+    assert pick_reply_language("నా ఇంటి యజమాని డిపాజిట్ ఇవ్వడం లేదు", "Telugu", None, locked=False) == ("Telugu", True)
 
 
-def test_switches_when_person_switches_language():
-    assert pick_reply_language("Actually can we continue in English please", "English", "Tamil") == "English"
+def test_locked_language_is_kept_when_person_writes_in_another_language():
+    assert pick_reply_language("What happens next with my deposit?", "English", "Telugu", locked=True) == ("Telugu", True)
 
 
-def test_neutral_message_keeps_conversation_language():
-    assert pick_reply_language("ok", "English", "Tamil") == "Tamil"
+def test_explicit_request_changes_language():
+    assert pick_reply_language(
+        "Please reply in English from now on", "English", "Telugu", locked=True, requested="English"
+    ) == ("English", True)
 
 
-def test_short_non_latin_message_switches_language():
-    assert pick_reply_language("சரி", "Tamil", "English") == "Tamil"
+def test_request_wins_even_if_written_in_old_language():
+    assert pick_reply_language(
+        "ఇంగ్లీష్ లో చెప్పండి", "Telugu", "Telugu", locked=True, requested="English"
+    ) == ("English", True)
 
 
-def test_first_message_uses_detection_even_if_short():
-    assert pick_reply_language("Vanakkam", "Tamil", None) == "Tamil"
+def test_short_greeting_does_not_lock_language():
+    # "hi" is detected as English but must not fix the language
+    assert pick_reply_language("hi", "English", None, locked=False) == ("English", False)
+    # The first real message then decides
+    assert pick_reply_language("నా ఇంటి యజమాని డిపాజిట్ ఇవ్వడం లేదు", "Telugu", "English", locked=False) == ("Telugu", True)
+
+
+def test_short_non_latin_message_locks_language():
+    assert pick_reply_language("సరే", "Telugu", None, locked=False) == ("Telugu", True)
 
 
 def test_no_detection_falls_back_to_previous_then_english():
-    assert pick_reply_language("hello there friend", None, "Bengali") == "Bengali"
-    assert pick_reply_language("hello there friend", "", None) == "English"
+    assert pick_reply_language("hello there friend", None, "Bengali", locked=False) == ("Bengali", False)
+    assert pick_reply_language("hello there friend", "", None, locked=False) == ("English", False)
 
 
 # ---------------------------------------------------------------------------
@@ -81,45 +93,56 @@ def _set_language(fake: FakeLLM, language: str) -> None:
 
 
 def _last_talker_system(fake: FakeLLM) -> str:
-    talker_calls = [c for c in fake.call_history if c["prompt_name"] == "talker"]
-    assert talker_calls, "talker was not called"
-    return talker_calls[-1]["system"]
+    """System prompt of the last reply-writing step (talker, recap or presenter)."""
+    reply_calls = [c for c in fake.call_history if "Reply language:" in c["system"]]
+    assert reply_calls, "no reply-writing step was called"
+    return reply_calls[-1]["system"]
+
+
+TELUGU = "నా ఇంటి యజమాని నా డిపాజిట్ తిరిగి ఇవ్వడం లేదు"
 
 
 @pytest.mark.asyncio
-async def test_pipeline_replies_in_detected_language_and_stores_it():
-    fake = _fake("Tamil")
+async def test_pipeline_replies_in_first_language_and_stores_it():
+    fake = _fake("Telugu")
     session = await create_session()
     sid = session["_id"]
 
-    await handle_turn(
-        session=session,
-        user_message="என் வீட்டு உரிமையாளர் என் டெபாசிட்டை திருப்பித் தரவில்லை",
-        llm=fake,
-    )
+    await handle_turn(session=session, user_message=TELUGU, llm=fake)
 
-    assert "Reply language: Tamil" in _last_talker_system(fake)
+    assert "Reply language: Telugu" in _last_talker_system(fake)
     stored = await get_session(sid)
-    assert stored["case_file"]["hard_core"]["language"] == "Tamil"
+    assert stored["case_file"]["hard_core"]["language"] == "Telugu"
+    assert stored["language_locked"] is True
 
 
 @pytest.mark.asyncio
-async def test_pipeline_keeps_language_on_ok_and_follows_a_switch():
-    fake = _fake("Tamil")
+async def test_pipeline_ignores_one_english_message_but_follows_a_request():
+    fake = _fake("Telugu")
     session = await create_session()
     sid = session["_id"]
 
-    await handle_turn(session=session, user_message="என் வீட்டு உரிமையாளர் டெபாசிட் தரவில்லை", llm=fake)
+    for _ in range(3):
+        await handle_turn(session=session, user_message=TELUGU, llm=fake)
+        session = await get_session(sid)
 
-    # "ok" is detected as English, but carries no real language signal: stay in Tamil
+    # A full English sentence, but no request to switch: stay in Telugu
     _set_language(fake, "English")
-    session = await get_session(sid)
-    await handle_turn(session=session, user_message="ok", llm=fake)
-    assert "Reply language: Tamil" in _last_talker_system(fake)
+    await handle_turn(session=session, user_message="What happens next with my deposit money?", llm=fake)
+    assert "Reply language: Telugu" in _last_talker_system(fake)
 
-    # A real switch to English is followed
+    # An explicit request switches to English
+    fake.responses["extractor"] = UnderstandOutput(
+        intent=Intent.other, language="English", requested_language="English", patch=CasePatch()
+    )
     session = await get_session(sid)
-    await handle_turn(session=session, user_message="Can we continue in English please, it is easier for me", llm=fake)
+    await handle_turn(session=session, user_message="Please reply in English from now on", llm=fake)
+    assert "Reply language: English" in _last_talker_system(fake)
+
+    # ...and English then sticks, even when they write in Telugu again
+    _set_language(fake, "Telugu")
+    session = await get_session(sid)
+    await handle_turn(session=session, user_message=TELUGU, llm=fake)
     assert "Reply language: English" in _last_talker_system(fake)
     stored = await get_session(sid)
     assert stored["case_file"]["hard_core"]["language"] == "English"

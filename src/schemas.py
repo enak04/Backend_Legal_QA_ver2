@@ -212,6 +212,8 @@ class UnderstandOutput(BaseModel):
     intent: Intent = Intent.provides_info
     wants_answer_now: bool = False
     language: str = "English"
+    # Set only when the person explicitly asks the bot to reply in a different language
+    requested_language: str | None = None
     patch: CasePatch = Field(default_factory=CasePatch)
     change_summary: str = ""
     # The person's question in this message, if any (used to answer mid-conversation)

@@ -359,14 +359,20 @@ async def handle_turn(
     session["turn_count"] = turn_num
     raw_case = session.get("case_file", {})
     case_obj = CaseFile.model_validate(raw_case) if raw_case else CaseFile()
-    # Reply in the language of this message (re-detected every turn), so the whole reply, recap,
-    # answer and any helpline text follow the person's language, including when they switch.
-    preferred_lang = pick_reply_language(
+    # Reply in the conversation's language: the first language the person really wrote in, changed
+    # only when they explicitly ask. Stored on the case file so the recap, answer and helpline text
+    # use it too.
+    preferred_lang, language_locked = pick_reply_language(
         message=typed_message,
         detected=understand_out.language or affect_out.language,
         previous=case_obj.hard_core.language if raw_case else None,
+        locked=bool(session.get("language_locked")),
+        requested=understand_out.requested_language,
     )
     case_obj.hard_core.language = preferred_lang
+    if language_locked != bool(session.get("language_locked")):
+        session["language_locked"] = language_locked
+        await update_session(session_id=session_id, updates={"language_locked": language_locked})
     # The language is decided above; don't let the extractor's patch override it
     understand_out.patch.set_hard_core.pop("language", None)
 
